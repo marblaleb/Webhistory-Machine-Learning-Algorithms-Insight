@@ -1,11 +1,13 @@
 import joblib
 from collections import defaultdict
 
-_BANDS = {'mañana': (6, 12), 'tarde': (12, 20), 'noche': (20, 6)}
-
 
 def _band(hour: int) -> str:
     """Map hour to time band."""
+    try:
+        hour = int(hour)
+    except (TypeError, ValueError):
+        return 'noche'
     if 6 <= hour < 12:
         return 'mañana'
     if 12 <= hour < 20:
@@ -57,6 +59,7 @@ def predict_next(result: dict, domain: str, hour: int, top_n: int = 3) -> list:
     Hybrid weighting: 40% global first-order + 60% temporal first-order.
     Returns list of (domain, probability) tuples with normalized probabilities.
     """
+    hour = int(hour)
     band = _band(hour)
     candidates = defaultdict(float)
 
@@ -78,9 +81,9 @@ def predict_next(result: dict, domain: str, hour: int, top_n: int = 3) -> list:
         return []
 
     # Normalize and rank
-    total = sum(candidates.values())
     ranked = sorted(candidates.items(), key=lambda x: x[1], reverse=True)[:top_n]
-    return [(d, prob / total) for d, prob in ranked]
+    slice_total = sum(prob for _, prob in ranked)
+    return [(d, prob / slice_total) for d, prob in ranked]
 
 
 def save(result: dict, path: str) -> None:
