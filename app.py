@@ -140,6 +140,61 @@ def render_evolution(df: pd.DataFrame, nlp_result: dict) -> None:
     st.dataframe(labels_df, use_container_width=True)
 
 
+def render_routines(df: pd.DataFrame) -> None:
+    st.header("🕐 Rutinas y Anomalías")
+
+    pivot = (
+        df.groupby(['hour', 'day_of_week'])
+        .size()
+        .reset_index(name='visitas')
+    )
+    day_names = {0:'Lun',1:'Mar',2:'Mié',3:'Jue',4:'Vie',5:'Sáb',6:'Dom'}
+    pivot['día'] = pivot['day_of_week'].map(day_names)
+
+    fig = px.density_heatmap(
+        pivot,
+        x='día',
+        y='hour',
+        z='visitas',
+        category_orders={'día': list(day_names.values())},
+        labels={'hour': 'Hora', 'visitas': 'Visitas'},
+        title='Mapa de calor: actividad por hora y día',
+        color_continuous_scale='Blues',
+    )
+    fig.update_yaxes(autorange='reversed')
+
+    anomalies = df[df['is_anomaly']]
+    if not anomalies.empty:
+        anom_pivot = (
+            anomalies.groupby(['hour', 'day_of_week'])
+            .size()
+            .reset_index(name='count')
+        )
+        anom_pivot['día'] = anom_pivot['day_of_week'].map(day_names)
+        fig.add_scatter(
+            x=anom_pivot['día'],
+            y=anom_pivot['hour'],
+            mode='markers',
+            marker=dict(color='red', size=10, symbol='x'),
+            name='Anomalía',
+        )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("🔴 Top 10 momentos anómalos")
+    anomalies = df[df['is_anomaly']]
+    if anomalies.empty:
+        st.write("No se detectaron anomalías con los parámetros actuales.")
+    else:
+        top_anomalies = (
+            anomalies[['datetime', 'domain', 'title', 'visitCount']]
+            .sort_values('visitCount', ascending=False)
+            .head(10)
+            .reset_index(drop=True)
+        )
+        st.dataframe(top_anomalies, use_container_width=True)
+
+
 # ── Main ───────────────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -192,7 +247,7 @@ def main() -> None:
     with tab2:
         render_evolution(df, nlp_r)
     with tab3:
-        st.info("Próxima tarea: Pestaña 3")
+        render_routines(df)
     with tab4:
         st.info("Próxima tarea: Pestaña 4")
     with tab5:
