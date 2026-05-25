@@ -112,6 +112,10 @@ def render_overview(df: pd.DataFrame) -> None:
 def render_evolution(df: pd.DataFrame, nlp_result: dict) -> None:
     st.header("📈 Evolución de Intereses")
 
+    # Cast nullable Int64 week to float64 for clean groupby behaviour
+    df = df.copy()
+    df['week'] = df['week'].astype('float64')
+
     period = st.radio("Agrupar por", ["Mes", "Semana"], horizontal=True)
     period_col = 'month' if period == "Mes" else 'week'
     period_label = 'Mes' if period == "Mes" else 'Semana'
@@ -184,7 +188,6 @@ def render_routines(df: pd.DataFrame) -> None:
     st.plotly_chart(fig, use_container_width=True)
 
     st.subheader("🔴 Top 10 momentos anómalos")
-    anomalies = df[df['is_anomaly']]
     if anomalies.empty:
         st.write("No se detectaron anomalías con los parámetros actuales.")
     else:
@@ -206,7 +209,7 @@ def render_oracle(df: pd.DataFrame, markov_result: dict) -> None:
     with col1:
         base_domain = st.selectbox("Dominio base", all_domains)
     with col2:
-        hour = st.slider("Hora del día", 0, 23, 14)
+        hour = st.slider("Hora del día", 0, 23, 14, key="oracle_hour")
 
     predictions = markov_engine.predict_next(markov_result, base_domain, hour, top_n=3)
 
@@ -215,7 +218,7 @@ def render_oracle(df: pd.DataFrame, markov_result: dict) -> None:
         return
 
     band = "mañana" if 6 <= hour < 12 else ("tarde" if 12 <= hour < 20 else "noche")
-    st.info(f"A las **{hour}:00h** ({band}), tras visitar **{base_domain}**, probablemente irás a:")
+    st.info(f"A las **{hour:02d}:00h** ({band}), tras visitar **{base_domain}**, probablemente irás a:")
 
     pred_df = pd.DataFrame(predictions, columns=['Dominio', 'Probabilidad'])
     pred_df['Probabilidad (%)'] = (pred_df['Probabilidad'] * 100).round(1)
