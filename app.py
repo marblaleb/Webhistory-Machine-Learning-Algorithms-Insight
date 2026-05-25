@@ -1,6 +1,7 @@
 import hashlib
 import io
 import os
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -10,19 +11,21 @@ from src import association, cluster_engine, markov_engine, nlp_engine, preproce
 
 st.set_page_config(page_title="WebHistory Insight Engine", layout="wide")
 
+_MODELS_DIR = Path(__file__).parent / 'models'
 
 # ── Utilidades de caché ────────────────────────────────────────────────────────
 
-def _compute_hash(file_bytes: bytes) -> str:
-    return hashlib.md5(file_bytes).hexdigest()[:12]
+def _compute_hash(file_bytes: bytes, n_clusters: int = 0, min_support: float = 0.0, min_confidence: float = 0.0) -> str:
+    tag = f"{n_clusters}_{min_support:.4f}_{min_confidence:.4f}"
+    return hashlib.md5(file_bytes + tag.encode()).hexdigest()[:16]
 
 
 def _model_paths(csv_hash: str) -> dict:
     return {
-        'nlp':   f'models/{csv_hash}_nlp.pkl',
-        'cluster': f'models/{csv_hash}_cluster.pkl',
-        'markov':  f'models/{csv_hash}_markov.pkl',
-        'assoc':   f'models/{csv_hash}_assoc.pkl',
+        'nlp':     str(_MODELS_DIR / f'{csv_hash}_nlp.pkl'),
+        'cluster': str(_MODELS_DIR / f'{csv_hash}_cluster.pkl'),
+        'markov':  str(_MODELS_DIR / f'{csv_hash}_markov.pkl'),
+        'assoc':   str(_MODELS_DIR / f'{csv_hash}_assoc.pkl'),
     }
 
 
@@ -31,7 +34,7 @@ def _all_cached(paths: dict) -> bool:
 
 
 def _train_all(df, n_clusters, min_support, min_confidence, paths):
-    os.makedirs('models', exist_ok=True)
+    _MODELS_DIR.mkdir(exist_ok=True)
     bar = st.progress(0, text="Entrenando NLP…")
 
     nlp_result = nlp_engine.train(df, n_clusters=n_clusters)
@@ -64,6 +67,8 @@ def _load_all(paths):
 
 def _apply_results(df, nlp_result, cluster_result):
     df = df.copy()
+    assert len(nlp_result['labels']) == len(df), \
+        f"NLP label count ({len(nlp_result['labels'])}) != DataFrame rows ({len(df)})"
     df['topic'] = nlp_result['labels']
     df['topic_name'] = df['topic'].map(nlp_result['topic_labels'])
     df['routine_cluster'] = cluster_result['routine_labels']
@@ -76,7 +81,8 @@ def _apply_results(df, nlp_result, cluster_result):
 def render_overview(df: pd.DataFrame) -> None:
     st.header("📊 Resumen General")
 
-    top_domain = df.groupby('domain')['visitCount'].sum().idxmax()
+    domain_counts = df.groupby('domain')['visitCount'].sum()
+    top_domain = domain_counts.idxmax() if not domain_counts.empty else "N/A"
     total_visits = int(df['visitCount'].sum())
     active_days = df['datetime'].dt.date.nunique()
     typed_ratio = round(df['typedCount'].sum() / max(df['visitCount'].sum(), 1) * 100, 1)
@@ -119,14 +125,14 @@ def main() -> None:
         return
 
     file_bytes = uploaded_file.read()
-    csv_hash = _compute_hash(file_bytes)
+    csv_hash = _compute_hash(file_bytes, n_clusters, min_support, min_confidence)
     st.sidebar.caption(f"Hash CSV: `{csv_hash}`")
 
     try:
         df_raw = pd.read_csv(io.BytesIO(file_bytes))
         df = preprocessing.enrich(preprocessing.validate(df_raw))
-    except ValueError as exc:
-        st.error(str(exc))
+    except Exception as exc:
+        st.error(f"Error al procesar el CSV: {exc}")
         return
 
     paths = _model_paths(csv_hash)
