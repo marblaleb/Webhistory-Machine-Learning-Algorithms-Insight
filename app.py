@@ -3,6 +3,8 @@ import io
 import os
 from pathlib import Path
 
+import matplotlib.pyplot as plt
+import networkx as nx
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -232,6 +234,58 @@ def render_oracle(df: pd.DataFrame, markov_result: dict) -> None:
     st.plotly_chart(fig, use_container_width=True)
 
 
+def render_combos(assoc_result: dict) -> None:
+    st.header("🔗 Combos de Pestañas")
+
+    rules = assoc_result['rules']
+    if rules.empty:
+        st.warning(
+            "No se encontraron reglas con los parámetros actuales. "
+            "Prueba a reducir el soporte mínimo en la barra lateral."
+        )
+        return
+
+    rules_display = rules.copy()
+    rules_display['antecedents'] = rules_display['antecedents'].apply(lambda x: ', '.join(sorted(x)))
+    rules_display['consequents'] = rules_display['consequents'].apply(lambda x: ', '.join(sorted(x)))
+    rules_display = rules_display[['antecedents', 'consequents', 'support', 'confidence', 'lift']]
+    rules_display.columns = ['Si visitas', 'Luego sueles ir a', 'Soporte', 'Confianza', 'Lift']
+
+    st.subheader(f"📋 {len(rules_display)} reglas encontradas")
+    st.dataframe(rules_display.round(3), use_container_width=True)
+
+    st.subheader("🕸️ Red de dominios relacionados")
+    G = nx.DiGraph()
+    for _, row in rules.iterrows():
+        for ant in row['antecedents']:
+            for cons in row['consequents']:
+                if G.has_edge(ant, cons):
+                    G[ant][cons]['weight'] += row['lift']
+                else:
+                    G.add_edge(ant, cons, weight=row['lift'])
+
+    if G.number_of_edges() == 0:
+        st.write("No hay suficientes conexiones para el grafo.")
+        return
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    pos = nx.spring_layout(G, seed=42)
+    weights = [G[u][v]['weight'] for u, v in G.edges()]
+    max_w = max(weights) if weights else 1
+    norm_weights = [2 + 4 * (w / max_w) for w in weights]
+
+    nx.draw_networkx_nodes(G, pos, ax=ax, node_size=800, node_color='#4A90D9', alpha=0.9)
+    nx.draw_networkx_labels(G, pos, ax=ax, font_size=7, font_color='white', font_weight='bold')
+    nx.draw_networkx_edges(
+        G, pos, ax=ax, width=norm_weights, edge_color='#888', arrows=True,
+        arrowsize=15, connectionstyle='arc3,rad=0.1'
+    )
+    ax.axis('off')
+    ax.set_title("Grosor de arista = Lift de la regla", fontsize=10)
+    st.pyplot(fig)
+    plt.close(fig)
+
+
 # ── Main ───────────────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -288,7 +342,7 @@ def main() -> None:
     with tab4:
         render_oracle(df, mk_r)
     with tab5:
-        st.info("Próxima tarea: Pestaña 5")
+        render_combos(as_r)
 
 
 if __name__ == "__main__":
