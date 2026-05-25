@@ -16,6 +16,13 @@ def train(df, n_clusters: int = 6) -> dict:
         dict with keys: vectorizer, model, topic_labels, labels, n_clusters
     """
     texts = df['title_clean'].fillna('').tolist()
+    # Guard against empty vocabulary
+    if not any(t.strip() for t in texts):
+        raise ValueError("train() requires at least one non-empty document in 'title_clean'.")
+    # Guard against n_clusters > n_samples
+    n_valid = sum(1 for t in texts if t.strip())
+    if n_valid < n_clusters:
+        raise ValueError(f"n_clusters={n_clusters} exceeds number of non-empty documents ({n_valid}).")
     vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2))
     X = vectorizer.fit_transform(texts)
     model = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
@@ -23,20 +30,19 @@ def train(df, n_clusters: int = 6) -> dict:
     return {
         'vectorizer': vectorizer,
         'model': model,
-        'topic_labels': _generate_labels(vectorizer, model, n_clusters),
+        'topic_labels': _generate_labels(vectorizer, model),
         'labels': labels,
         'n_clusters': n_clusters,
     }
 
 
-def _generate_labels(vectorizer, model, n_clusters: int) -> dict:
+def _generate_labels(vectorizer, model) -> dict:
     """
     Generate human-readable labels for each cluster based on top TF-IDF terms.
 
     Args:
         vectorizer: Fitted TfidfVectorizer
         model: Fitted KMeans model
-        n_clusters: Number of clusters
 
     Returns:
         dict mapping cluster id to label string
@@ -60,6 +66,7 @@ def predict(result: dict, texts: list) -> np.ndarray:
     Returns:
         numpy array of cluster labels
     """
+    texts = [t if isinstance(t, str) else '' for t in texts]
     X = result['vectorizer'].transform(texts)
     return result['model'].predict(X)
 

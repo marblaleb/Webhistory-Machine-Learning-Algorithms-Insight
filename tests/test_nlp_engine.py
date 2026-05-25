@@ -28,6 +28,7 @@ def test_predict_returns_array_same_length(enriched_df):
     texts = enriched_df['title_clean'].tolist()
     preds = nlp_engine.predict(result, texts)
     assert len(preds) == len(texts)
+    assert set(preds).issubset(set(range(result['n_clusters'])))
 
 
 def test_save_and_load(enriched_df, tmp_path):
@@ -36,3 +37,5 @@ def test_save_and_load(enriched_df, tmp_path):
     nlp_engine.save(result, path)
     loaded = nlp_engine.load(path)
     assert loaded['n_clusters'] == 3
+    preds = nlp_engine.predict(loaded, enriched_df['title_clean'].tolist())
+    assert len(preds) == len(enriched_df)
