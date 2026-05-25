@@ -1,0 +1,164 @@
+import hashlib
+import io
+import os
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+from src import association, cluster_engine, markov_engine, nlp_engine, preprocessing
+
+st.set_page_config(page_title="WebHistory Insight Engine", layout="wide")
+
+
+# ── Utilidades de caché ────────────────────────────────────────────────────────
+
+def _compute_hash(file_bytes: bytes) -> str:
+    return hashlib.md5(file_bytes).hexdigest()[:12]
+
+
+def _model_paths(csv_hash: str) -> dict:
+    return {
+        'nlp':   f'models/{csv_hash}_nlp.pkl',
+        'cluster': f'models/{csv_hash}_cluster.pkl',
+        'markov':  f'models/{csv_hash}_markov.pkl',
+        'assoc':   f'models/{csv_hash}_assoc.pkl',
+    }
+
+
+def _all_cached(paths: dict) -> bool:
+    return all(os.path.exists(p) for p in paths.values())
+
+
+def _train_all(df, n_clusters, min_support, min_confidence, paths):
+    os.makedirs('models', exist_ok=True)
+    bar = st.progress(0, text="Entrenando NLP…")
+
+    nlp_result = nlp_engine.train(df, n_clusters=n_clusters)
+    nlp_engine.save(nlp_result, paths['nlp'])
+    bar.progress(25, text="Entrenando clustering…")
+
+    cluster_result = cluster_engine.train(df)
+    cluster_engine.save(cluster_result, paths['cluster'])
+    bar.progress(50, text="Entrenando Markov…")
+
+    markov_result = markov_engine.train(df)
+    markov_engine.save(markov_result, paths['markov'])
+    bar.progress(75, text="Calculando reglas…")
+
+    assoc_result = association.train(df, min_support=min_support, min_confidence=min_confidence)
+    association.save(assoc_result, paths['assoc'])
+    bar.progress(100, text="¡Listo!")
+
+    return nlp_result, cluster_result, markov_result, assoc_result
+
+
+def _load_all(paths):
+    return (
+        nlp_engine.load(paths['nlp']),
+        cluster_engine.load(paths['cluster']),
+        markov_engine.load(paths['markov']),
+        association.load(paths['assoc']),
+    )
+
+
+def _apply_results(df, nlp_result, cluster_result):
+    df = df.copy()
+    df['topic'] = nlp_result['labels']
+    df['topic_name'] = df['topic'].map(nlp_result['topic_labels'])
+    df['routine_cluster'] = cluster_result['routine_labels']
+    df['is_anomaly'] = cluster_result['anomaly_labels'] == -1
+    return df
+
+
+# ── Pestañas ───────────────────────────────────────────────────────────────────
+
+def render_overview(df: pd.DataFrame) -> None:
+    st.header("📊 Resumen General")
+
+    top_domain = df.groupby('domain')['visitCount'].sum().idxmax()
+    total_visits = int(df['visitCount'].sum())
+    active_days = df['datetime'].dt.date.nunique()
+    typed_ratio = round(df['typedCount'].sum() / max(df['visitCount'].sum(), 1) * 100, 1)
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Sitio más visitado", top_domain)
+    c2.metric("Total de visitas", f"{total_visits:,}")
+    c3.metric("Días activos", active_days)
+    c4.metric("% URLs tipeadas", f"{typed_ratio}%")
+
+    st.subheader("Top 10 dominios")
+    top10 = (
+        df.groupby('domain')['visitCount'].sum()
+        .sort_values(ascending=False).head(10).reset_index()
+    )
+    st.dataframe(top10, use_container_width=True)
+
+    st.subheader("Distribución de transiciones")
+    trans = df['transition'].value_counts().reset_index()
+    trans.columns = ['transition', 'count']
+    fig = px.pie(trans, values='count', names='transition', hole=0.4)
+    st.plotly_chart(fig, use_container_width=True)
+
+
+# ── Main ───────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    st.title("🔍 WebHistory Insight Engine")
+
+    with st.sidebar:
+        st.header("⚙️ Configuración")
+        uploaded_file = st.file_uploader("Cargar historial CSV", type=['csv'])
+        n_clusters = st.slider("Temas NLP (K-Means)", 3, 12, 6)
+        min_support = st.slider("Soporte mínimo (FP-Growth)", 0.01, 0.20, 0.02, 0.01)
+        min_confidence = st.slider("Confianza mínima (FP-Growth)", 0.1, 1.0, 0.5, 0.05)
+        retrain = st.button("🔄 Reentrenar modelos")
+
+    if uploaded_file is None:
+        st.info("Carga tu historial de navegación en formato CSV para comenzar.")
+        return
+
+    file_bytes = uploaded_file.read()
+    csv_hash = _compute_hash(file_bytes)
+    st.sidebar.caption(f"Hash CSV: `{csv_hash}`")
+
+    try:
+        df_raw = pd.read_csv(io.BytesIO(file_bytes))
+        df = preprocessing.enrich(preprocessing.validate(df_raw))
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+
+    paths = _model_paths(csv_hash)
+
+    if retrain or not _all_cached(paths):
+        nlp_r, cl_r, mk_r, as_r = _train_all(df, n_clusters, min_support, min_confidence, paths)
+        st.sidebar.success("Modelos entrenados y guardados.")
+    else:
+        nlp_r, cl_r, mk_r, as_r = _load_all(paths)
+        st.sidebar.success("Modelos cargados desde caché.")
+
+    df = _apply_results(df, nlp_r, cl_r)
+
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
+        "📊 Resumen General",
+        "📈 Evolución de Intereses",
+        "🕐 Rutinas y Anomalías",
+        "🔮 El Oráculo",
+        "🔗 Combos de Pestañas",
+    ])
+
+    with tab1:
+        render_overview(df)
+    with tab2:
+        st.info("Próxima tarea: Pestaña 2")
+    with tab3:
+        st.info("Próxima tarea: Pestaña 3")
+    with tab4:
+        st.info("Próxima tarea: Pestaña 4")
+    with tab5:
+        st.info("Próxima tarea: Pestaña 5")
+
+
+if __name__ == "__main__":
+    main()
