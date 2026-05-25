@@ -31,11 +31,13 @@ def train(df, min_support: float = 0.02, min_confidence: float = 0.5) -> dict:
 
     frequent_items = fpgrowth(basket, min_support=min_support, use_colnames=True)
 
-    if frequent_items.empty:
+    if frequent_items.empty or not (frequent_items['itemsets'].apply(len) > 1).any():
         return {'rules': pd.DataFrame(), 'frequent_items': frequent_items}
 
     rules = association_rules(
-        frequent_items, metric='confidence', min_threshold=min_confidence
+        frequent_items, metric='confidence',
+        min_threshold=min_confidence,
+        num_itemsets=len(basket),
     )
     rules = rules.sort_values('lift', ascending=False).reset_index(drop=True)
     return {'rules': rules, 'frequent_items': frequent_items}
