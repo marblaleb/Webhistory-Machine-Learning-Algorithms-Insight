@@ -2,8 +2,6 @@ import pytest
 import numpy as np
 from src.preprocessing import validate, enrich, _clean_title
 
-REQUIRED_COLS = ['order','id','date','time','title','url','visitCount','typedCount','transition']
-
 def test_validate_passes_with_correct_columns(sample_df):
     result = validate(sample_df)
     assert list(result.columns) == list(sample_df.columns)
