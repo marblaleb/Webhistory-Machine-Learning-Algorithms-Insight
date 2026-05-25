@@ -195,6 +195,43 @@ def render_routines(df: pd.DataFrame) -> None:
         st.dataframe(top_anomalies, use_container_width=True)
 
 
+def render_oracle(df: pd.DataFrame, markov_result: dict) -> None:
+    st.header("🔮 El Oráculo")
+    st.write("Selecciona un dominio y una hora para predecir tu próxima visita.")
+
+    all_domains = sorted(df['domain'].unique().tolist())
+    col1, col2 = st.columns(2)
+    with col1:
+        base_domain = st.selectbox("Dominio base", all_domains)
+    with col2:
+        hour = st.slider("Hora del día", 0, 23, 14)
+
+    predictions = markov_engine.predict_next(markov_result, base_domain, hour, top_n=3)
+
+    if not predictions:
+        st.warning(f"No hay datos suficientes de transiciones desde **{base_domain}**.")
+        return
+
+    band = "mañana" if 6 <= hour < 12 else ("tarde" if 12 <= hour < 20 else "noche")
+    st.info(f"A las **{hour}:00h** ({band}), tras visitar **{base_domain}**, probablemente irás a:")
+
+    pred_df = pd.DataFrame(predictions, columns=['Dominio', 'Probabilidad'])
+    pred_df['Probabilidad (%)'] = (pred_df['Probabilidad'] * 100).round(1)
+
+    fig = px.bar(
+        pred_df,
+        x='Probabilidad (%)',
+        y='Dominio',
+        orientation='h',
+        text='Probabilidad (%)',
+        color='Probabilidad (%)',
+        color_continuous_scale='Teal',
+    )
+    fig.update_traces(texttemplate='%{text}%', textposition='outside')
+    fig.update_layout(showlegend=False, yaxis={'categoryorder': 'total ascending'})
+    st.plotly_chart(fig, use_container_width=True)
+
+
 # ── Main ───────────────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -249,7 +286,7 @@ def main() -> None:
     with tab3:
         render_routines(df)
     with tab4:
-        st.info("Próxima tarea: Pestaña 4")
+        render_oracle(df, mk_r)
     with tab5:
         st.info("Próxima tarea: Pestaña 5")
 
