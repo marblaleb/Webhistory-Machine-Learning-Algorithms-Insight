@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ML model artifacts — kept in /models but not committed
+*.pkl
+*.joblib
+models/*.pkl
+!models/.gitkeep
+
+# Data — CSV files not committed
+data/*.csv
+!data/.gitkeep
+
+# Streamlit cache
+.streamlit/
+
+# Pytest
+.pytest_cache/
+htmlcov/
+.coverage
