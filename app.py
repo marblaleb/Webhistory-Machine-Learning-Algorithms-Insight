@@ -107,6 +107,39 @@ def render_overview(df: pd.DataFrame) -> None:
     st.plotly_chart(fig, use_container_width=True)
 
 
+def render_evolution(df: pd.DataFrame, nlp_result: dict) -> None:
+    st.header("📈 Evolución de Intereses")
+
+    period = st.radio("Agrupar por", ["Mes", "Semana"], horizontal=True)
+    period_col = 'month' if period == "Mes" else 'week'
+    period_label = 'Mes' if period == "Mes" else 'Semana'
+
+    agg = (
+        df.groupby([period_col, 'topic_name'])
+        .size()
+        .reset_index(name='visitas')
+    )
+    total_per_period = agg.groupby(period_col)['visitas'].transform('sum')
+    agg['porcentaje'] = (agg['visitas'] / total_per_period * 100).round(1)
+
+    fig = px.area(
+        agg,
+        x=period_col,
+        y='porcentaje',
+        color='topic_name',
+        labels={period_col: period_label, 'porcentaje': '% de visitas', 'topic_name': 'Tema'},
+        title=f"Distribución de temas por {period_label.lower()}",
+    )
+    fig.update_layout(yaxis_range=[0, 100])
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Etiquetas de temas generadas automáticamente")
+    labels_df = pd.DataFrame(
+        nlp_result['topic_labels'].items(), columns=['ID Tema', 'Palabras clave']
+    )
+    st.dataframe(labels_df, use_container_width=True)
+
+
 # ── Main ───────────────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -157,7 +190,7 @@ def main() -> None:
     with tab1:
         render_overview(df)
     with tab2:
-        st.info("Próxima tarea: Pestaña 2")
+        render_evolution(df, nlp_r)
     with tab3:
         st.info("Próxima tarea: Pestaña 3")
     with tab4:
